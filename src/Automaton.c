@@ -255,7 +255,7 @@ automaton_add_word(PyObject* self, PyObject* args) {
     new_word = false;
 
     if (input.wordlen > 0) {
-        node = trie_add_word(automaton, input.word, input.wordlen, &new_word);
+        node = trie_add_word(automaton, &input, &new_word);
 
         if (node == NULL) {
             PyErr_NoMemory();
@@ -313,7 +313,7 @@ automaton_remove_word_aux(PyObject* self, PyObject* args, PyObject** value) {
         return FALSE;
     }
 
-    *value = trie_remove_word(automaton, input.word, input.wordlen);
+    *value = trie_remove_word(automaton, &input);
     destroy_input(&input);
 
     if (UNLIKELY(PyErr_Occurred() != NULL)) {
@@ -427,7 +427,7 @@ automaton_contains(PyObject* self, PyObject* args) {
         return -1;
     }
 
-    node = trie_find(automaton->root, input.word, input.wordlen);
+    node = trie_find(automaton->root, &input);
 
     destroy_input(&input);
 
@@ -467,7 +467,7 @@ automaton_match(PyObject* self, PyObject* args) {
         return NULL;
     }
 
-    node = trie_find(automaton->root, input.word, input.wordlen);;
+    node = trie_find(automaton->root, &input);
 
     destroy_input(&input);
 
@@ -489,7 +489,7 @@ automaton_longest_prefix(PyObject* self, PyObject* args) {
         return NULL;
     }
 
-    len = trie_longest(automaton->root, input.word, input.wordlen);
+    len = trie_longest(automaton->root, &input);
 
     destroy_input(&input);
 
@@ -517,7 +517,7 @@ automaton_get(PyObject* self, PyObject* args) {
         return NULL;
     }
 
-    node = trie_find(automaton->root, input.word, input.wordlen);
+    node = trie_find(automaton->root, &input);
 
     destroy_input(&input);
 
@@ -662,6 +662,7 @@ automaton_find_all(PyObject* self, PyObject* args) {
     Py_ssize_t i;
     TrieNode* state;
     TrieNode* tmp;
+    RootIndex root_index;
 
     if (automaton->kind != AHOCORASICK)
         Py_RETURN_NONE;
@@ -690,9 +691,29 @@ automaton_find_all(PyObject* self, PyObject* args) {
         return NULL;
     }
 
+    root_index.root     = automaton->root;
+    root_index.children = NULL;
+    root_index.size     = 0;
+    if (!root_index_build(&root_index, automaton->root, automaton->key_type)) {
+        destroy_input(&input);
+        return NULL;
+    }
+
     state = automaton->root;
     for (i=start; i < end; i++) {
-        state = tmp = ahocorasick_next(state, automaton->root, input.word[i]);
+        const TRIE_LETTER_TYPE letter = input_get_letter(&input, i);
+
+        if (LIKELY(state == automaton->root)) {
+            tmp = root_index_get(&root_index, letter);
+            if (tmp == NULL) {
+                // staying at the root cannot produce any output
+                continue;
+            }
+        } else {
+            tmp = ahocorasick_next(state, automaton->root, letter);
+        }
+
+        state = tmp;
 
         // return output
         while (tmp) {
@@ -704,6 +725,7 @@ automaton_find_all(PyObject* self, PyObject* args) {
 
                 if (callback_ret == NULL) {
                     destroy_input(&input);
+                    root_index_free(&root_index);
                     return NULL;
                 } else
                     Py_DECREF(callback_ret);
@@ -715,6 +737,7 @@ automaton_find_all(PyObject* self, PyObject* args) {
 #undef automaton
 
     destroy_input(&input);
+    root_index_free(&root_index);
     Py_RETURN_NONE;
 }
 

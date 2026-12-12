@@ -17,15 +17,15 @@
 
 /* add new word to a trie, returns last node on a path for that word */
 static TrieNode*
-trie_add_word(Automaton* automaton, const TRIE_LETTER_TYPE* word, const size_t wordlen, bool* new_word);
+trie_add_word(Automaton* automaton, const struct Input* input, bool* new_word);
 
 /* remove word from a trie, returns associated object if was any */
 static PyObject*
-trie_remove_word(Automaton* automaton, const TRIE_LETTER_TYPE* word, const size_t wordlen);
+trie_remove_word(Automaton* automaton, const struct Input* input);
 
 /* returns last node on a path for given word */
 static TrieNode* PURE
-trie_find(TrieNode* root, const TRIE_LETTER_TYPE* word, const size_t wordlen);
+trie_find(TrieNode* root, const struct Input* input);
 
 /* returns node linked by edge labeled with letter including paths going
    through fail links */

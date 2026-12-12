@@ -36,6 +36,7 @@ typedef struct AutomatonSearchIter {
     Py_ssize_t  shift;      ///< shift + index => output index
     Py_ssize_t  end;        ///< end index
     bool        ignore_white_space; ///< ignore input string white spaces using iswspace() function
+    RootIndex   root_index;         ///< fast root transition lookup
 #ifdef VARIABLE_LEN_CHARCODES
     int         position;       ///< position in string
     UCS2ExpectedChar expected;

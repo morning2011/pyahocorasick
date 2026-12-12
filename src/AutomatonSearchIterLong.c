@@ -36,11 +36,19 @@ automaton_search_iter_long_new(
     iter->last_index = -1;
     iter->last_node  = NULL;
 
+    iter->root_index.root     = automaton->root;
+    iter->root_index.children = NULL;
+    iter->root_index.size     = 0;
+
     Py_INCREF(iter->automaton);
     Py_INCREF(iter->object);
 
     init_input(&iter->input);
     if (!prepare_input((PyObject*)automaton, object, &iter->input)) {
+        goto error;
+    }
+
+    if (!root_index_build(&iter->root_index, automaton->root, automaton->key_type)) {
         goto error;
     }
 
@@ -57,6 +65,7 @@ automaton_search_iter_long_del(PyObject* self) {
     Py_DECREF(iter->automaton);
     Py_DECREF(iter->object);
     destroy_input(&iter->input);
+    root_index_free(&iter->root_index);
     PyObject_Del(self);
 }
 
@@ -125,7 +134,12 @@ return_output:
             fail_index = -1;
             fail_flag = false;
         } else {
-            next = trienode_get_next(iter->state, iter->input.word[iter->index]);
+            if (LIKELY(iter->state == iter->automaton->root)) {
+                next = root_index_get(&iter->root_index,
+                                      input_get_letter(&iter->input, iter->index));
+            } else {
+                next = trienode_get_next(iter->state, input_get_letter(&iter->input, iter->index));
+            }
         }
         if (next) {
             if (next->eow) {
@@ -154,7 +168,7 @@ return_output:
                         iter->state = iter->automaton->root;
                         iter->index += 1;
                         break;
-                    } else if (trienode_get_next(iter->state, iter->input.word[iter->index])) {
+                    } else if (trienode_get_next(iter->state, input_get_letter(&iter->input, iter->index))) {
                         break;
                     }
                 }

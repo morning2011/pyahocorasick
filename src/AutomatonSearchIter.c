@@ -17,7 +17,6 @@ static PyTypeObject automaton_search_iter_type;
 #ifdef VARIABLE_LEN_CHARCODES
 static int
 automaton_search_iter_substring_index(struct Input* input, int position) {
-
     TRIE_LETTER_TYPE letter;
 
     int index = 0;
@@ -25,7 +24,7 @@ automaton_search_iter_substring_index(struct Input* input, int position) {
 
     for (i=0; i < position; i++) {
 
-        letter = input->word[index];
+        letter = input_get_letter(input, index);
         if (UNLIKELY(Py_UNICODE_IS_SURROGATE(letter))) {
             if (UNLIKELY(!Py_UNICODE_IS_HIGH_SURROGATE(letter))) {
                 PyErr_Format(PyExc_ValueError,
@@ -42,7 +41,7 @@ automaton_search_iter_substring_index(struct Input* input, int position) {
                 return -1;
             }
 
-            letter = input->word[index];
+            letter = input_get_letter(input, index);
             if (UNLIKELY(!Py_UNICODE_IS_LOW_SURROGATE(letter))) {
                 PyErr_Format(PyExc_ValueError,
                     "Malformed UCS-2 string: expected a low surrogate at %d, got %04x",
@@ -91,6 +90,9 @@ automaton_search_iter_new(
     init_input(&iter->input);
 
     Py_INCREF(iter->automaton);
+    iter->root_index.root     = automaton->root;
+    iter->root_index.children = NULL;
+    iter->root_index.size     = 0;
 
     if (!prepare_input((PyObject*)automaton, object, &iter->input)) {
         goto error;
@@ -123,6 +125,11 @@ automaton_search_iter_new(
     iter->index = start - 1;
     iter->end   = end;
 #endif
+
+    if (!root_index_build(&iter->root_index, automaton->root, automaton->key_type)) {
+        goto error;
+    }
+
     return (PyObject*)iter;
 
 error:
@@ -136,6 +143,7 @@ static void
 automaton_search_iter_del(PyObject* self) {
     Py_DECREF(iter->automaton);
     destroy_input(&iter->input);
+    root_index_free(&iter->root_index);
     PyObject_Del(self);
 }
 
@@ -209,7 +217,7 @@ automaton_search_iter_advance_index(PyObject* self) {
         return true;
     }
 
-    letter = iter->input.word[iter->index];
+    letter = input_get_letter(&iter->input, iter->index);
     if (iter->expected == pyaho_UCS2_Any) {
         if (UNLIKELY(Py_UNICODE_IS_SURROGATE(letter))) {
             if (LIKELY(Py_UNICODE_IS_HIGH_SURROGATE(letter))) {
@@ -268,20 +276,58 @@ return_output:
 #else
     iter->index += 1;
     if (iter->ignore_white_space) {
-        while ((iter->index < iter->end) and iswspace(iter->input.word[iter->index])) {
+        while ((iter->index < iter->end) and iswspace(input_get_letter(&iter->input, iter->index))) {
             iter->index += 1;
         }
     }
 #endif
     while (iter->index < iter->end) {
         // process single char
+#ifndef VARIABLE_LEN_CHARCODES
+        if (LIKELY(iter->state == iter->automaton->root)) {
+            // fast path: at the root only a direct transition to a child
+            // is possible, otherwise we stay at the root
+            TrieNode* next = root_index_get(&iter->root_index,
+                                               input_get_letter(&iter->input, iter->index));
+            if (next == NULL) {
+                iter->index += 1;
+                if (iter->ignore_white_space) {
+                    while ((iter->index < iter->end) and iswspace(input_get_letter(&iter->input, iter->index))) {
+                        iter->index += 1;
+                    }
+                }
+                continue;
+            }
+            iter->state = next;
+        } else {
+            iter->state = ahocorasick_next(
+                            iter->state,
+                            iter->automaton->root,
+                            input_get_letter(&iter->input, iter->index)
+                            );
+        }
+#else
         iter->state = ahocorasick_next(
                         iter->state,
                         iter->automaton->root,
-                        iter->input.word[iter->index]
+                        input_get_letter(&iter->input, iter->index)
                         );
+#endif
 
         ASSERT(iter->state);
+
+#ifndef VARIABLE_LEN_CHARCODES
+        // the root never terminates a word, so it cannot produce output
+        if (LIKELY(iter->state == iter->automaton->root)) {
+            iter->index += 1;
+            if (iter->ignore_white_space) {
+                while ((iter->index < iter->end) and iswspace(input_get_letter(&iter->input, iter->index))) {
+                    iter->index += 1;
+                }
+            }
+            continue;
+        }
+#endif
 
         iter->output = iter->state;
         goto return_output;

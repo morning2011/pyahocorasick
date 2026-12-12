@@ -360,20 +360,52 @@ pymod_parse_start_end(
 
 
 void init_input(struct Input* input) {
+    input->wordlen = 0;
     input->word = NULL;
     input->py_word = NULL;
+    input->is_copy = false;
+#ifdef PEP393_UNICODE
+    input->data = NULL;
+    input->kind = PyUnicode_1BYTE_KIND;
+#endif
 }
 
 
 bool prepare_input(PyObject* self, PyObject* tuple, struct Input* input) {
 #define automaton ((Automaton*)self)
     if (automaton->key_type == KEY_STRING) {
+#ifdef PEP393_UNICODE
+        // Keep a zero-copy view of an unicode string: letters are read
+        // straight from the object's native buffer, regardless of whether
+        // it uses 1, 2 or 4 bytes per character.  The object is owned by
+        // calling code and released through py_word in destroy_input().
+        if (LIKELY(F(PyUnicode_Check)(tuple))) {
+            if (UNLIKELY(F(PyUnicode_READY)(tuple) != 0))
+                return false;
+
+            input->wordlen  = PyUnicode_GET_LENGTH(tuple);
+            input->word     = NULL;
+            input->data     = PyUnicode_DATA(tuple);
+            input->kind     = PyUnicode_KIND(tuple);
+            input->py_word  = tuple;
+            input->is_copy  = false;
+            Py_INCREF(tuple);
+            return true;
+        }
+#endif
+        input->is_copy = false;
         input->py_word = pymod_get_string(tuple, &input->word, &input->wordlen, &input->is_copy);
         if (not input->py_word)
             return false;
+#ifdef PEP393_UNICODE
+        input->data = NULL;
+#endif
     } else {
         input->is_copy = true; // we always create a copy of sequence
         input->py_word = NULL;
+#ifdef PEP393_UNICODE
+        input->data = NULL;
+#endif
         if (not pymod_get_sequence(tuple, &input->word, &input->wordlen)) {
             return false;
         }
@@ -396,14 +428,80 @@ bool prepare_input_from_tuple(PyObject* self, PyObject* args, int index, struct 
 
 
 void destroy_input(struct Input* input) {
+#ifdef PEP393_UNICODE
+    if (input->data != NULL) {
+        // zero-copy view, just drop the reference to the unicode object
+        Py_XDECREF(input->py_word);
+        input->py_word = NULL;
+        input->data    = NULL;
+        return;
+    }
+#endif
     maybe_decref(input->is_copy, input->py_word)
     maybe_free(input->is_copy, input->word)
 }
 
 
 void assign_input(struct Input* dst, struct Input* src) {
-
     dst->wordlen    = src->wordlen;
     dst->word       = src->word;
     dst->py_word    = src->py_word; // Note: there is no INCREF
+    dst->is_copy    = src->is_copy;
+#ifdef PEP393_UNICODE
+    dst->data       = src->data;
+    dst->kind       = src->kind;
+#endif
+}
+
+
+bool root_index_build(RootIndex* index, TrieNode* root, KeyType key_type) {
+
+    unsigned i;
+    size_t size;
+    TRIE_LETTER_TYPE max_letter = 0;
+    /* the direct table is only built when its size stays modest */
+    const size_t max_size = 4096;
+
+    index->children = NULL;
+    index->size     = 0;
+    index->root     = root;
+
+    if (key_type != KEY_STRING)
+        return true;
+
+    if (root == NULL or root->n == 0)
+        return true;
+
+    for (i=0; i < root->n; i++) {
+        const TRIE_LETTER_TYPE letter = trieletter_get_ith_unsafe(root, i);
+        if (letter > max_letter)
+            max_letter = letter;
+    }
+
+    size = (size_t)max_letter + 1;
+    if (size > max_size)
+        return true; // too large, keep the linear child scan
+
+    index->children = (TrieNode**)memory_alloc(size * sizeof(TrieNode*));
+    if (index->children == NULL) {
+        PyErr_NoMemory();
+        return false;
+    }
+
+    memset(index->children, 0, size * sizeof(TrieNode*));
+
+    for (i=0; i < root->n; i++) {
+        const TRIE_LETTER_TYPE letter = trieletter_get_ith_unsafe(root, i);
+        index->children[letter] = trienode_get_ith_unsafe(root, i);
+    }
+
+    index->size = size;
+    return true;
+}
+
+
+void root_index_free(RootIndex* index) {
+    memory_safefree(index->children);
+    index->children = NULL;
+    index->size     = 0;
 }

@@ -2,6 +2,21 @@
 Changelog
 =============
 
+Unreleased
+--------------------------------------------------
+
+- Search input is no longer copied into an internal UCS-4 buffer for every
+  call.  Unicode strings of any PEP 393 width (1, 2 and 4 bytes per character)
+  are now read directly from the object, so searching a small window of a
+  large string costs time proportional to the window instead of the whole
+  string, and new peak memory is bounded by the window rather than the
+  string.  This affects ``iter()``, ``iter_long()`` and ``find_all()``.
+
+- The trie walk stays at the root for the vast majority of a scan when no key
+  prefix matches; a small direct lookup of the root's children now makes that
+  case cheaper.  The table is only built for ordinary, small alphabets and
+  the regular linear child scan is used otherwise.
+
 2.3.1 (2026-04-27)
 --------------------------------------------------
 

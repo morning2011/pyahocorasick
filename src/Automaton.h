@@ -50,7 +50,57 @@ struct Input {
     TRIE_LETTER_TYPE*   word;
     PyObject*           py_word;
     bool is_copy;
+#ifdef PEP393_UNICODE
+    /* Zero-copy view into a PEP 393 unicode object.  When data != NULL the
+       letters are read directly from the object's native (1, 2 or 4 byte)
+       buffer, so no UCS-4 copy of the input is made. */
+    const void*         data;
+    int                 kind;
+#endif
 };
+
+/* Read a single letter from an input.  Uses the zero-copy view when one is
+   available (see prepare_input) and falls back to the UCS-4 buffer. */
+static inline ALWAYS_INLINE TRIE_LETTER_TYPE
+input_get_letter(const struct Input* input, Py_ssize_t index) {
+#ifdef PEP393_UNICODE
+    if (input->data != NULL)
+        return (TRIE_LETTER_TYPE)PyUnicode_READ(input->kind, input->data, index);
+#endif
+    return input->word[index];
+}
+
+
+/* Direct lookup of the root's children by the first letter.  Scans spend
+   nearly all their time at the root when no key prefix matches, so the
+   linear child scan is the dominant cost there.  The table is indexed by
+   the letter itself and sized to the largest root child's letter, keeping
+   it tiny for ordinary text patterns; for large alphabets it is simply not
+   built and the regular linear scan is used. */
+typedef struct RootIndex {
+    TrieNode**  children;   ///< indexed by letter, NULL when absent
+    size_t      size;       ///< number of entries, 0 when no table
+    TrieNode*   root;       ///< automaton root, for the fallback scan
+} RootIndex;
+
+static bool
+root_index_build(RootIndex* index, TrieNode* root, KeyType key_type);
+
+static void
+root_index_free(RootIndex* index);
+
+/* returns the root's child for a letter, or NULL */
+static inline ALWAYS_INLINE TrieNode*
+root_index_get(const RootIndex* index, const TRIE_LETTER_TYPE letter) {
+
+    if (index->children == NULL)
+        return trienode_get_next(index->root, letter);
+
+    if (LIKELY((size_t)letter < index->size))
+        return index->children[letter];
+
+    return NULL;
+}
 
 
 typedef struct AutomatonStatistics {

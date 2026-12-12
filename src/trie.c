@@ -12,11 +12,12 @@
 
 
 static TrieNode*
-trie_add_word(Automaton* automaton, const TRIE_LETTER_TYPE* word, const size_t wordlen, bool* new_word) {
+trie_add_word(Automaton* automaton, const struct Input* input, bool* new_word) {
 
     TrieNode* node;
     TrieNode* child;
     unsigned i;
+    const Py_ssize_t wordlen = input->wordlen;
 
     if (automaton->kind == EMPTY) {
         ASSERT(automaton->root == NULL);
@@ -28,7 +29,7 @@ trie_add_word(Automaton* automaton, const TRIE_LETTER_TYPE* word, const size_t w
     node = automaton->root;
 
     for (i=0; i < wordlen; i++) {
-        const TRIE_LETTER_TYPE letter = word[i];
+        const TRIE_LETTER_TYPE letter = input_get_letter(input, i);
 
         child = trienode_get_next(node, letter);
         if (child == NULL) {
@@ -64,7 +65,7 @@ trie_add_word(Automaton* automaton, const TRIE_LETTER_TYPE* word, const size_t w
 
 
 static PyObject*
-trie_remove_word(Automaton* automaton, const TRIE_LETTER_TYPE* word, const size_t wordlen) {
+trie_remove_word(Automaton* automaton, const struct Input* input) {
 
     PyObject* object;
     TrieNode* node;
@@ -72,6 +73,7 @@ trie_remove_word(Automaton* automaton, const TRIE_LETTER_TYPE* word, const size_
     TrieNode* last_multiway;
     unsigned last_multiway_index;
     unsigned i;
+    const Py_ssize_t wordlen = input->wordlen;
 
     if (automaton->root == NULL) {
         return NULL;
@@ -82,7 +84,7 @@ trie_remove_word(Automaton* automaton, const TRIE_LETTER_TYPE* word, const size_
     last_multiway = node;
     last_multiway_index = 0;
     for (i=0; i < wordlen; i++) {
-        const TRIE_LETTER_TYPE letter = word[i];
+        const TRIE_LETTER_TYPE letter = input_get_letter(input, i);
 
         node = trienode_get_next(node, letter);
         if (node == NULL) {
@@ -108,7 +110,7 @@ trie_remove_word(Automaton* automaton, const TRIE_LETTER_TYPE* word, const size_
         // and ends at the last [found] one.
 
         // 1. Unlink the tail from the trie
-        node = trienode_get_next(last_multiway, word[last_multiway_index]);
+        node = trienode_get_next(last_multiway, input_get_letter(input, last_multiway_index));
         ASSERT(node != NULL);
 
         if (UNLIKELY(trienode_unset_next_pointer(last_multiway, node) == MEMORY_ERROR)) {
@@ -118,7 +120,7 @@ trie_remove_word(Automaton* automaton, const TRIE_LETTER_TYPE* word, const size_
 
         // 2. Free the tail (reference to value from the last element was already saved)
         for (i = last_multiway_index + 1; i < wordlen; i++) {
-            tmp = trienode_get_next(node, word[i]);
+            tmp = trienode_get_next(node, input_get_letter(input, i));
             ASSERT(tmp->n <= 1);
             trienode_free(node);
             node = tmp;
@@ -137,15 +139,15 @@ trie_remove_word(Automaton* automaton, const TRIE_LETTER_TYPE* word, const size_
 
 
 static TrieNode* PURE
-trie_find(TrieNode* root, const TRIE_LETTER_TYPE* word, const size_t wordlen) {
+trie_find(TrieNode* root, const struct Input* input) {
     TrieNode* node;
-    size_t i;
+    Py_ssize_t i;
 
     node = root;
 
     if (node != NULL) {
-        for (i=0; i < wordlen; i++) {
-            node = trienode_get_next(node, word[i]);
+        for (i=0; i < input->wordlen; i++) {
+            node = trienode_get_next(node, input_get_letter(input, i));
             if (node == NULL)
                 return NULL;
         }
@@ -156,14 +158,14 @@ trie_find(TrieNode* root, const TRIE_LETTER_TYPE* word, const size_t wordlen) {
 
 
 static int PURE
-trie_longest(TrieNode* root, const TRIE_LETTER_TYPE* word, const size_t wordlen) {
+trie_longest(TrieNode* root, const struct Input* input) {
     TrieNode* node;
     int len = 0;
-    size_t i;
+    Py_ssize_t i;
 
     node = root;
-    for (i=0; i < wordlen; i++) {
-        node = trienode_get_next(node, word[i]);
+    for (i=0; i < input->wordlen; i++) {
+        node = trienode_get_next(node, input_get_letter(input, i));
         if (node == NULL)
             break;
         else

@@ -29,6 +29,7 @@ typedef struct AutomatonSearchIterLong {
     int         index;      ///< current index in data
     int         shift;      ///< shift + index => output index
     int         end;        ///< end index
+    RootIndex   root_index; ///< fast root transition lookup
 } AutomatonSearchIterLong;
 
 
