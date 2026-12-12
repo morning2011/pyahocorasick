@@ -96,8 +96,12 @@ automaton_save_node(TrieNode* node, const int depth, void* extra) {
     // 2. obtain buffer
     dump = (TrieNode*)savebuffer_acquire(output, PICKLE_TRIENODE_SIZE);
 
-    if (output->store != STORE_ANY)
+    // For non-terminal nodes the output union holds a derived pointer
+    // (output_link); do not persist it -- it is rebuilt after loading.
+    if (output->store != STORE_ANY && node->eow)
         dump->output.integer = node->output.integer;
+    else
+        dump->output.integer = 0;
 
     dump->n         = node->n;
     dump->eow       = node->eow;

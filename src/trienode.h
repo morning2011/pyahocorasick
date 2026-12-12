@@ -29,6 +29,9 @@ typedef struct TrieNode {
     union {
         PyObject*   object;     ///< valid when kind = STORE_ANY
         Py_uintptr_t integer;   ///< valid when kind in [STORE_LENGTH, STORE_INTS]
+        struct TrieNode* output_link; ///< valid when eow is false: nearest
+                                      ///< terminal node reachable through fail
+                                      ///< links (NULL if there is no such node)
     } output; ///< output function, valid when eow is true
     struct TrieNode*    fail;   ///< fail node
 

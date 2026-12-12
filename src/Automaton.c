@@ -142,6 +142,13 @@ automaton_new(PyTypeObject* self, PyObject* args, PyObject* kwargs) {
                 automaton->key_type = key_type;
                 automaton->count    = word_count;
                 automaton->longest_word = longest_word;
+
+                if (kind == AHOCORASICK) {
+                    if (UNLIKELY(!trie_rebuild_output_links(automaton->root))) {
+                        PyErr_NoMemory();
+                        goto error;
+                    }
+                }
             }
             else
                 goto error;
@@ -636,6 +643,12 @@ automaton_make_automaton(PyObject* self, PyObject* args) {
         }
     }
 
+    if (UNLIKELY(!trie_rebuild_output_links(automaton->root))) {
+        list_delete(&queue);
+        PyErr_NoMemory();
+        return NULL;
+    }
+
     automaton->kind = AHOCORASICK;
     automaton->version += 1;
     list_delete(&queue);
@@ -692,24 +705,25 @@ automaton_find_all(PyObject* self, PyObject* args) {
 
     state = automaton->root;
     for (i=start; i < end; i++) {
-        state = tmp = ahocorasick_next(state, automaton->root, input.word[i]);
+        state = ahocorasick_next(state, automaton->root, input.word[i]);
 
-        // return output
+        // report all outputs, from the longest to the shortest
+        tmp = trie_nearest_output(state);
         while (tmp) {
-            if (tmp->eow) {
-                if (automaton->store == STORE_ANY)
-                    callback_ret = F(PyObject_CallFunction)(callback, "iO", i, tmp->output.object);
-                else
-                    callback_ret = F(PyObject_CallFunction)(callback, "ii", i, tmp->output.integer);
+            if (automaton->store == STORE_ANY)
+                callback_ret = F(PyObject_CallFunction)(callback, "iO", i, tmp->output.object);
+            else
+                callback_ret = F(PyObject_CallFunction)(callback, "ii", i, tmp->output.integer);
 
-                if (callback_ret == NULL) {
-                    destroy_input(&input);
-                    return NULL;
-                } else
-                    Py_DECREF(callback_ret);
-            }
+            if (callback_ret == NULL) {
+                destroy_input(&input);
+                return NULL;
+            } else
+                Py_DECREF(callback_ret);
 
             tmp = tmp->fail;
+            if (tmp)
+                tmp = trie_nearest_output(tmp);
         }
     }
 #undef automaton

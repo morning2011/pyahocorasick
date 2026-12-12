@@ -1099,9 +1099,104 @@ class TestSizeOf(TestCase):
         self.assertTrue(size3 == size2)
 
 
+class TestNoOutputSearchPerformance(TestCase):
+    """
+    A search that yields no output must not have a per-character cost that
+    depends on the depth of the longest word's prefix (the length of the
+    fail-link chain). Previously every character walked the whole fail chain
+    looking for outputs, making this O(text * depth).
+    """
+
+    DEPTH = 4000
+    TEXT_LENGTH = 200000
+
+    def build(self):
+        A = ahocorasick.Automaton()
+        # words share a common long prefix; none of them occur in the text
+        for j in range(3):
+            A.add_word(conv('a' * self.DEPTH + chr(ord('b') + j)), j)
+        A.make_automaton()
+        return A
+
+    def test_no_output_search_is_fast(self):
+        A = self.build()
+        text = conv('q' * self.TEXT_LENGTH)
+
+        import time
+
+        # warm up
+        list(A.iter(text))
+
+        t0 = time.perf_counter()
+        result = list(A.iter(text))
+        elapsed = time.perf_counter() - t0
+
+        self.assertEqual(result, [])
+        self.assertLess(elapsed, 0.01)
+
+    def test_no_output_search_fast_after_pickle(self):
+        A = self.build()
+        B = pickle.loads(pickle.dumps(A))
+        text = conv('q' * self.TEXT_LENGTH)
+
+        import time
+
+        list(B.iter(text))
+        t0 = time.perf_counter()
+        self.assertEqual(list(B.iter(text)), [])
+        self.assertLess(time.perf_counter() - t0, 0.01)
+
+    def test_no_output_search_fast_after_rebuild(self):
+        A = self.build()
+        A.remove_word(conv('a' * self.DEPTH + 'b'))
+        A.add_word(conv('a' * self.DEPTH + 'z'), 99)
+        A.make_automaton()
+
+        text = conv('q' * self.TEXT_LENGTH)
+
+        import time
+
+        list(A.iter(text))
+        t0 = time.perf_counter()
+        self.assertEqual(list(A.iter(text)), [])
+        self.assertLess(time.perf_counter() - t0, 0.01)
+
+    def test_multiple_outputs_at_same_position_reported_longest_first(self):
+        A = ahocorasick.Automaton()
+        for word in ("a", "aa", "aaa"):
+            A.add_word(conv(word), len(word))
+        A.make_automaton()
+
+        # each end position emits matches from the longest to the shortest
+        expected = [
+            (0, 1),
+            (1, 2), (1, 1),
+            (2, 3), (2, 2), (2, 1),
+            (3, 3), (3, 2), (3, 1),
+        ]
+        self.assertEqual(list(A.iter(conv("aaaa"))), expected)
+
+        found = []
+        A.find_all(conv("aaaa"), lambda i, v: found.append((i, v)))
+        self.assertEqual(found, expected)
+
+    def test_find_all_no_output_is_fast(self):
+        A = self.build()
+        text = conv('q' * self.TEXT_LENGTH)
+
+        import time
+
+        found = []
+        t0 = time.perf_counter()
+        A.find_all(text, lambda i, v: found.append((i, v)))
+        elapsed = time.perf_counter() - t0
+
+        self.assertEqual(found, [])
+        self.assertLess(elapsed, 0.01)
+
+
 class TestBugAutomatonSearch(TestAutomatonBase):
     """Bug in search"""
-
     def setUp(self):
         self.A = ahocorasick.Automaton()
         self.words = ['GT-C3303', 'SAMSUNG-GT-C3303K/']

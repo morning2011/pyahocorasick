@@ -159,9 +159,11 @@ automaton_build_output(PyObject* self, PyObject** result) {
     TrieNode* node;
     Py_ssize_t idx = 0;
 
-    while (iter->output && !iter->output->eow) {
-        iter->output = iter->output->fail;
-    }
+    // jump directly to the nearest output node instead of walking the
+    // whole fail chain; this keeps the cost of a non-matching character
+    // independent of the longest word's prefix depth
+    if (iter->output)
+        iter->output = trie_nearest_output(iter->output);
 
     if (iter->output) {
         node = iter->output;

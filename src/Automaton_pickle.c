@@ -158,7 +158,10 @@ pickle_dump_save(TrieNode* node, const int depth, void* extra) {
     }
 
     // save node data
-    if (self->values)
+    // NOTE: for non-terminal nodes the output union holds a derived
+    // pointer (output_link); it must not be serialized. It is rebuilt
+    // after loading an Aho-Corasick automaton.
+    if (self->values || !node->eow)
         dump->output.integer = 0;
     else
         dump->output.integer = node->output.integer;

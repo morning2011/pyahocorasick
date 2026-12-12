@@ -193,6 +193,88 @@ ahocorasick_next(TrieNode* node, TrieNode* root, const TRIE_LETTER_TYPE letter) 
     return root;
 }
 
+
+static TrieNode* PURE
+trie_nearest_output(TrieNode* node) {
+    ASSERT(node);
+
+    if (node->eow)
+        return node;
+    else
+        // non-terminal nodes keep a direct link to the nearest output node,
+        // so following the whole fail chain is not needed here
+        return node->output.output_link;
+}
+
+
+/*
+    The fail links form a tree rooted at the root node (each node has
+    exactly one fail link, and fail always points to a node of smaller
+    depth). The nearest output node is therefore computed with a single
+    BFS/DFS pass over the fail tree: a node's nearest output is either
+    the node itself (for terminal nodes) or the nearest output of its
+    fail target.
+
+    Children are visited before their parent is stored, so we use an
+    explicit queue built from the existing trie edges (it visits only
+    reachable nodes). The root node itself is never used as an output
+    link target.
+*/
+static bool
+trie_rebuild_output_links(TrieNode* root) {
+    TrieNode** queue;
+    size_t head = 0;
+    size_t tail = 0;
+    size_t capacity;
+    unsigned i;
+
+    if (root == NULL)
+        return true;
+
+    ASSERT(root);
+
+    capacity = 64;
+    queue = (TrieNode**)memory_alloc(capacity * sizeof(TrieNode*));
+    if (!queue)
+        return false;
+
+    // BFS over the trie: a node is always dequeued after all nodes of
+    // smaller depth, hence after its fail target (fail links go to nodes
+    // of strictly smaller depth). The output link of a fail target is thus
+    // already known when the node is processed.
+    queue[tail++] = root;
+
+    while (head < tail) {
+        TrieNode* node = queue[head++];
+
+        if (!node->eow) {
+            // direct link to the nearest terminal node on the fail path
+            TrieNode* fail = node->fail;
+            if (fail)
+                node->output.output_link = trie_nearest_output(fail);
+            else
+                node->output.output_link = NULL;
+        }
+
+        for (i=0; i < node->n; i++) {
+            if (tail == capacity) {
+                TrieNode** bigger;
+                capacity *= 2;
+                bigger = (TrieNode**)memory_realloc(queue, capacity * sizeof(TrieNode*));
+                if (!bigger) {
+                    memory_free(queue);
+                    return false;
+                }
+                queue = bigger;
+            }
+            queue[tail++] = trienode_get_ith_unsafe(node, i);
+        }
+    }
+
+    memory_free(queue);
+    return true;
+}
+
 static int
 trie_traverse_aux(
     TrieNode* node,

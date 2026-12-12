@@ -31,8 +31,10 @@ module_automaton_load(PyObject* module, PyObject* args) {
 
     if (LIKELY(ret))
         return (PyObject*)automaton;
-    else
+    else {
+        Py_DECREF(automaton);
         return NULL;
+    }
 }
 
 // ----private ----------------------------------------------------------
@@ -91,6 +93,15 @@ automaton_load_impl(Automaton* automaton, const char* path, PyObject* deserializ
     automaton->version       = 0;
     automaton->stats.version = -1;
     automaton->root          = root;
+
+    // The output links of non-terminal nodes are derived data, not saved
+    // in the file; rebuild them for an Aho-Corasick automaton.
+    if (header.data.kind == AHOCORASICK) {
+        if (UNLIKELY(!trie_rebuild_output_links(automaton->root))) {
+            PyErr_NoMemory();
+            return false;
+        }
+    }
 
     return true;
 

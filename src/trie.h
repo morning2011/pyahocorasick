@@ -32,6 +32,20 @@ trie_find(TrieNode* root, const TRIE_LETTER_TYPE* word, const size_t wordlen);
 static TrieNode* PURE
 ahocorasick_next(TrieNode* node, TrieNode* root, const TRIE_LETTER_TYPE letter);
 
+/* Returns the nearest node with eow set on the fail-link path that starts
+   at given node (the node itself included), or NULL if there is none.
+   For a non-terminal node this is a O(1) lookup of a link precomputed
+   by trie_rebuild_output_links. */
+static TrieNode* PURE
+trie_nearest_output(TrieNode* node);
+
+/* Precompute for every non-terminal node a direct link to the nearest
+   terminal node reachable through fail links. Requires fail links to be
+   already set (i.e. an Aho-Corasick automaton). Returns false on
+   memory error. */
+static bool
+trie_rebuild_output_links(TrieNode* root);
+
 typedef int (*trie_traverse_callback)(TrieNode* node, const int depth, void* extra);
 
 /* traverse trie in DFS order, for each node callback is called

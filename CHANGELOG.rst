@@ -2,6 +2,22 @@
 Changelog
 =============
 
+Unreleased
+--------------------------------------------------
+
+- Speed up searches that produce no output (or few outputs). Finding the
+  outputs of a state no longer walks the entire fail-link chain, which made
+  the per-character cost grow with the depth of the longest word's prefix.
+  Scanning a 200,000-character text with an automaton whose longest word
+  prefix is 4,000 characters and where no word matches now takes a few
+  milliseconds instead of the better part of a second.
+
+  The optimization reuses a field that was previously unused for
+  non-terminal nodes, so the size of a node does not change. Automata
+  rebuilt after adding/removing words, and automata restored from pickles
+  or saved files, set up the same direct output links, so scanning them
+  yields the same results in the same (longest-to-shortest) order.
+
 2.3.1 (2026-04-27)
 --------------------------------------------------
 
