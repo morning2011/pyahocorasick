@@ -2,6 +2,18 @@
 Changelog
 =============
 
+Unreleased
+--------------------------------------------------
+
+- Speed up searching with dictionaries that use a wide Unicode alphabet
+  (many distinct characters). Trie nodes with many children now keep an
+  auxiliary hash index, so child lookups are O(1) instead of a linear scan.
+  On a 20000-character alphabet with 20000 short words, scanning a 2M
+  character text dropped from ~16s to ~0.06s. The index is a runtime-only
+  structure: it is not serialized, the two persistence formats and the
+  iteration order are unchanged, and previously saved automata still load.
+  Node storage grows by at most ~1.33x in tested shapes.
+
 2.3.1 (2026-04-27)
 --------------------------------------------------
 

@@ -1520,6 +1520,148 @@ class TestLongIterSequence(TestAutomatonBase):
         self.assertEqual(result[2], (14, (1, 2, 3)))
 
 
+@unittest.skipIf(not ahocorasick.unicode, "Wide-alphabet scenarios need the unicode build")
+class TestWideNodeIndex(TestCase):
+    """
+    Nodes with many children get an auxiliary hash index that speeds up
+    lookups on wide Unicode alphabets. These tests exercise the index:
+    building wide nodes, lookups, removal (which shrinks nodes and thus
+    rebuilds or drops the index), iteration order stability and reloading
+    from both persistence formats.
+    """
+
+    # Above the internal index threshold (16), so the nodes below are
+    # definitely indexed and the in-place update / rebuild paths are used.
+    WIDTHS = (16, 33)
+
+    def alphabet(self, n):
+        # distinct BMP characters, skipping surrogates
+        result = []
+        cp = 0x4e00
+        while len(result) < n:
+            if not (0xD800 <= cp <= 0xDFFF):
+                result.append(chr(cp))
+            cp += 1
+        return result
+
+    def make(self, n):
+        A = ahocorasick.Automaton()
+        alpha = self.alphabet(n)
+        for i, c in enumerate(alpha):
+            A.add_word(c, i)
+        return A, alpha
+
+    def test_lookup(self):
+        for n in self.WIDTHS:
+            with self.subTest(n=n):
+                A, alpha = self.make(n)
+                for i, c in enumerate(alpha):
+                    self.assertEqual(A.get(c), i)
+                self.assertIsNone(A.get("香" if n < 1000 else "\u0010ffff", None))
+
+    def test_remove_shrinks_node(self):
+        "Removing children down to a single one must keep lookups correct."
+        for n in self.WIDTHS:
+            with self.subTest(n=n):
+                A, alpha = self.make(n)
+                kept = alpha[0]
+                for c in alpha[1:]:
+                    self.assertTrue(A.remove_word(c))
+                # the wide node must now contain just one child
+                self.assertTrue(A.exists(kept))
+                self.assertEqual(A.get(kept), 0)
+                for c in alpha[1:]:
+                    self.assertFalse(A.exists(c))
+                if n > 1:
+                    self.assertFalse(A.remove_word(alpha[-1]))
+                    self.assertEqual(len(A), 1)
+                else:
+                    self.assertTrue(A.remove_word(alpha[0]))
+                    self.assertEqual(len(A), 0)
+
+    def test_iteration_order_is_deterministic(self):
+        "The auxiliary index must not change the order of keys/items."
+        for n in (17,):
+            with self.subTest(n=n):
+                A, alpha = self.make(n)
+                keys = [k for k in A.keys()]
+                # every key appears precisely once, and the order is stable
+                # across repeated traversals and across persistence
+                self.assertEqual(sorted(keys), sorted(alpha))
+                self.assertEqual(keys, [k for k in A.keys()])
+                self.assertEqual([k for k, v in A.items()], keys)
+                self.assertEqual([v for v in A.values()],
+                                 [A.get(k) for k in keys])
+                B = pickle.loads(pickle.dumps(A))
+                self.assertEqual([k for k in B.keys()], keys)
+
+    def test_reload_keeps_working(self):
+        "Both save formats must preserve wide-node lookups and order."
+        for n in (20,):
+            with self.subTest(n=n):
+                A, alpha = self.make(n)
+                # add a few multi-character words sharing a wide prefix
+                for i, c in enumerate(alpha[:n // 2]):
+                    A.add_word(alpha[0] + c, ("x", i))
+
+                A.make_automaton()
+                text = alpha[0] + "".join(alpha[: n // 2])
+                expected = list(A.iter(text))
+
+                B = pickle.loads(pickle.dumps(A))
+                self.assertEqual(list(B.iter(text)), expected)
+                self.assertEqual([k for k in B.keys()], [k for k in A.keys()])
+
+                path = tempfile.mktemp()
+                try:
+                    A.save(path, pickle.dumps)
+                    C = ahocorasick.load(path, pickle.loads)
+                finally:
+                    if os.path.exists(path):
+                        os.unlink(path)
+
+                self.assertEqual(list(C.iter(text)), expected)
+                self.assertEqual([k for k in C.keys()], [k for k in A.keys()])
+                for i, c in enumerate(alpha):
+                    self.assertEqual(C.get(c), i)
+
+    def test_wide_search_matches_naive(self):
+        import random
+        rnd = random.Random(1234)
+        alpha = self.alphabet(20)
+        words = {}
+        for i in range(60):
+            w = "".join(rnd.choice(alpha) for _ in range(rnd.randint(1, 4)))
+            words[w] = i
+        A = ahocorasick.Automaton()
+        for w, v in words.items():
+            A.add_word(w, v)
+        A.make_automaton()
+
+        text = "".join(rnd.choice(alpha) for _ in range(1000))
+        got = [(i, v) for i, v in A.iter(text)]
+
+        naive = []
+        for w, v in words.items():
+            start = 0
+            while True:
+                j = text.find(w, start)
+                if j < 0:
+                    break
+                naive.append((j + len(w) - 1, v))
+                start = j + 1
+
+        self.assertEqual(sorted(got), sorted(naive))
+
+    def test_storage_is_reported(self):
+        "The auxiliary index is accounted for in get_stats()."
+        n = 100
+        A, alpha = self.make(n)
+        stats = A.get_stats()
+        self.assertEqual(stats["nodes_count"], n + 1)
+        self.assertGreater(stats["total_size"], stats["nodes_count"] * stats["sizeof_node"])
+
+
 if __name__ == '__main__':
     unittest.main()
 

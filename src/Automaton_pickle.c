@@ -384,6 +384,7 @@ automaton_unpickle(
                 node->n         = dump->n;
                 node->eow       = dump->eow;
                 node->next      = NULL;
+                node->index     = NULL;
             }
             else
                 goto no_mem;
@@ -413,6 +414,9 @@ automaton_unpickle(
                 }
 
                 ptr += node->n * sizeof(Pair);
+
+                // build the runtime hash index for wide nodes
+                trienode_index_rebuild(node);
             }
         }
     }

@@ -9,7 +9,8 @@ Return a dictionary containing Automaton statistics.
 - *links_count*  - number of edges
 - *sizeof_node*  - size of single node in bytes
 - *total_size*   - total size of trie in bytes (about
-  nodes_count * size_of node + links_count * size of pointer).
+  nodes_count * size_of node + links_count * size of pointer), including
+  the memory used by the runtime lookup index of nodes with many children.
 
 Examples
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

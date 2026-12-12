@@ -227,5 +227,11 @@ trie_traverse(
 
 size_t PURE
 trienode_get_size(const TrieNode* node) {
-    return sizeof(TrieNode) + node->n * sizeof(TrieNode*);
+    size_t size = sizeof(TrieNode) + node->n * sizeof(TrieNode*);
+
+    // include the auxiliary hash index, when present
+    if (node->index)
+        size += trienode_index_size(node->n);
+
+    return size;
 }

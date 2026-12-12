@@ -39,6 +39,18 @@ typedef struct TrieNode {
 #endif
     uint8_t             eow;    ///< end of word marker
     Pair*               next;   ///< table of letters and associated next pointers
+    /*
+        Optional hash index for nodes with many children (see
+        TRIENODE_HASH_THRESHOLD). It maps edge letters to indexes in the
+        `next` array, turning linear scans into constant-time lookups on
+        wide Unicode alphabets.
+
+        Note: this field is placed *after* `next`, so the layout of the
+        serialized part of the node (everything up to `next`, see
+        PICKLE_TRIENODE_SIZE) is unchanged and old saved automata remain
+        loadable. The index is never serialized; it is rebuilt on load.
+    */
+    void*               index;
 } TrieNode;
 
 
@@ -68,6 +80,15 @@ trienode_set_next(TrieNode* node, const TRIE_LETTER_TYPE letter, TrieNode* child
 /* remove link to given children */
 static TristateResult
 trienode_unset_next_pointer(TrieNode* node, TrieNode* child);
+
+/* (re)build the auxiliary child hash index; never serialized, used after
+   deserializing nodes so that loaded automatons are fast too */
+static void
+trienode_index_rebuild(TrieNode* node);
+
+/* memory occupied by the auxiliary index of a node with `n` children */
+static size_t PURE
+trienode_index_size(const uint32_t n);
 
 static TrieNode* PURE
 trienode_get_ith_unsafe(TrieNode* node, size_t letter);

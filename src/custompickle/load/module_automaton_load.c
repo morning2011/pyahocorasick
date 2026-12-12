@@ -129,6 +129,7 @@ automaton_load_node(LoadBuffer* input) {
     }
 
     node->next = NULL;
+    node->index = NULL;
 
     // 3. load next pointers
     if (node->n > 0) {
@@ -143,6 +144,9 @@ automaton_load_node(LoadBuffer* input) {
         if (UNLIKELY(!ret)) {
             goto exception;
         }
+
+        // build the runtime hash index for wide nodes
+        trienode_index_rebuild(node);
     }
 
     // 4. load custom python object
